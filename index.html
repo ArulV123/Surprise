@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-store">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Happy Birthday Khushi 💖</title>
 <link href="https://fonts.googleapis.com/css2?family=Pacifico&family=Fredoka:wght@400;600&display=swap" rel="stylesheet">
@@ -81,7 +82,7 @@ h1{font-size:34px;margin:6px 0}h2{font-size:26px;margin:8px 0}
 <canvas id="fx"></canvas><div id="fade"></div><div id="toast"></div>
 <div id="cap"><i id="capw"></i><span id="capt"></span></div>
 <div id="dock"><button class="rb" id="bMic" title="Mute / unmute mic"></button><button class="rb" id="bCam" title="Camera on / off"></button><button class="rb" id="bChat" title="Chat"><b id="unread"></b></button></div>
-<div id="chat"><h3><span>💬 Chat</span><span id="cx" style="cursor:pointer">✕</span></h3><div id="msgs"></div><div id="cf"><input id="cin" maxlength="300" placeholder="Type a message…" autocomplete="off"><button id="csend">Send</button></div></div>
+<div id="chat"><h3><span>💬 Chat</span><span id="cx" style="cursor:pointer">✕</span></h3><div id="msgs"></div><div id="cf"><input id="cin" maxlength="300" placeholder="Type a message…" autocomplete="off" autocorrect="off" spellcheck="false"><button id="csend">Send</button></div></div>
 
 <div class="ov on" id="lobby"><div class="card">
   <div style="font-size:48px">🎂💍</div>
@@ -122,7 +123,8 @@ h1{font-size:34px;margin:6px 0}h2{font-size:26px;margin:8px 0}
 <script>
 const $=s=>document.querySelector(s),W=420,H=520,sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const PRIEST_AUDIO=''; // optional: URL/data-URI of your own recorded ceremony audio (plays instead of the computer voice)
-const ICE=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}];
+const ICE=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'},
+ {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}];
 let peer,conn,me,ms=null,mode='lobby',ph='play',run=0,started=false,ac,vt=null,blankT=null,camOn=false,rv={a:true,v:true};
 const snd={},toast=(t,d=2500)=>{const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(e.t);e.t=setTimeout(()=>e.style.display='none',d)};
 const show=(id,on=true)=>$(id).classList.toggle('on',on);
@@ -144,39 +146,36 @@ async function begin(){ac=ac||new (window.AudioContext||window.webkitAudioContex
  if(ms){vt=ms.getVideoTracks()[0]||null;camOn=!!vt;try{if(vt)vt.contentHint='motion';const a=ms.getAudioTracks()[0];if(a)a.contentHint='speech'}catch(e){}$('#vM').srcObject=ms}else toast('No camera/mic — continuing without video')}
 function blank(){if(blankT&&blankT.readyState==='live')return blankT;const cv=document.createElement('canvas');cv.width=640;cv.height=360;const g=cv.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,640,360);
  blankT=cv.captureStream(1).getVideoTracks()[0];setInterval(()=>g.fillRect(0,0,1,1),900);return blankT}
-const CH=8000;let L=null;
-function vmSend(o){o.t='vs';let s;try{s=JSON.stringify(o)}catch(e){return}
- try{if(s.length<=CH)return conn.send(o);const id=Math.random().toString(36).slice(2,9),n=Math.ceil(s.length/CH);
-  for(let i=0;i<n;i++)conn.send({t:'vs',k:id,i,n,p:s.slice(i*CH,(i+1)*CH)})}catch(e){}}
 function tune(pc){pc.getSenders().forEach(s=>{if(!s.track)return;try{const p=s.getParameters();if(!p.encodings||!p.encodings.length)return;const e=p.encodings[0];
   if(s.track.kind==='video'){e.maxBitrate=900000;e.maxFramerate=24}else{e.maxBitrate=40000;e.priority='high';e.networkPriority='high'}s.setParameters(p).catch(()=>{})}catch(e){}});
  try{pc.getReceivers().forEach(r=>{if(!r.track)return;if('jitterBufferTarget' in r)r.jitterBufferTarget=120;else if('playoutDelayHint' in r)r.playoutDelayHint=.12})}catch(e){}}
-function setupMedia(){const pc=conn.peerConnection;if(!pc||L)return;
- L={pc,polite:me==='khushi',mk:false,q:Promise.resolve(),parts:{}};
- pc.onnegotiationneeded=()=>{L.q=L.q.then(async()=>{if(!conn.open||pc.signalingState!=='stable')return;
-  try{L.mk=true;await pc.setLocalDescription();vmSend({d:pc.localDescription.toJSON()})}catch(e){console.warn(e)}finally{L.mk=false}})};
- pc.addEventListener('track',e=>{const s=e.streams&&e.streams[0]||new MediaStream([e.track]);const v=$('#vT');if(v.srcObject!==s)v.srcObject=s;v.play().catch(()=>{});e.track.addEventListener('unmute',()=>v.play().catch(()=>{}))});
- if(ms)ms.getTracks().forEach(t=>{try{snd[t.kind]=pc.addTrack(t,ms)}catch(e){console.warn(e)}});
+let mc=null,hostId='',retry=0,callTimer=null;
+const outStream=()=>{const o=new MediaStream();o.addTrack(vt&&vt.readyState==='live'?vt:blank());
+ const a=micTrack();if(a)o.addTrack(a);else{try{o.addTrack(ac.createMediaStreamDestination().stream.getAudioTracks()[0])}catch(e){}}return o};
+function attachCall(call){
+ if(mc&&mc!==call){const o=mc;mc=null;try{o.close()}catch(e){}}
+ mc=call;
+ call.on('stream',s=>{retry=0;const v=$('#vT');if(v.srcObject!==s)v.srcObject=s;v.muted=false;v.play().catch(()=>{});
+  const pc=call.peerConnection;if(pc){tune(pc);setTimeout(()=>tune(pc),800);
+   if(!pc._w){pc._w=1;pc.addEventListener('iceconnectionstatechange',()=>{if(pc.iceConnectionState==='failed'&&mc===call){mc=null;redial()}})}}});
+ call.on('close',()=>{if(mc===call){mc=null;redial()}});
+ call.on('error',e=>{console.warn('call',e);if(mc===call){mc=null;redial()}});
  send({t:'vc',a:micOn(),v:camOn})}
-function vmSig(m){if(!L)return;
- if(m.k){if(typeof m.p!=='string'||!(m.n>0&&m.n<64))return;const b=L.parts[m.k]||(L.parts[m.k]={n:m.n,p:[],c:0});if(b.p[m.i]==null){b.p[m.i]=m.p;b.c++}
-  if(b.c<b.n)return;delete L.parts[m.k];try{m=JSON.parse(b.p.join(''))}catch(e){return}}
- L.q=L.q.then(async()=>{const d=m.d,pc=L.pc;if(!d||typeof d.sdp!=='string')return;
-  try{const collide=d.type==='offer'&&(L.mk||pc.signalingState!=='stable');if(collide&&!L.polite)return;
-   if(d.type==='answer'&&pc.signalingState!=='have-local-offer')return;
-   if(collide&&pc.signalingState==='have-local-offer')await pc.setLocalDescription({type:'rollback'});
-   await pc.setRemoteDescription(d);if(d.type==='offer'){await pc.setLocalDescription();vmSend({d:pc.localDescription.toJSON()})}
-   tune(pc);setTimeout(()=>tune(pc),600)}catch(e){console.warn('signalling',e)}})}
+function redial(){if(me!=='khushi'||!conn||!conn.open||!peer||peer.destroyed||retry++>6)return;clearTimeout(callTimer);callTimer=setTimeout(dial,1500)}
+function dial(){if(!conn||!conn.open||!hostId)return;try{attachCall(peer.call(hostId,outStream()))}catch(e){console.warn(e);redial()}}
+const onCall=c=>{try{c.answer(outStream());attachCall(c)}catch(e){console.warn(e)}};
+function setupMedia(){if(me==='khushi')dial();send({t:'vc',a:micOn(),v:camOn})}
 const micTrack=()=>ms&&ms.getAudioTracks()[0],micOn=()=>{const a=micTrack();return !!a&&a.enabled};
 function dock(){$('#bMic').innerHTML=ic('mic',!micOn());$('#bMic').classList.toggle('off',!micOn());$('#bCam').innerHTML=ic('cam',!camOn);$('#bCam').classList.toggle('off',!camOn);
  $('#tM').classList.toggle('coff',!camOn);$('#tM').classList.toggle('moff',!micOn());$('#tT').classList.toggle('coff',!rv.v);$('#tT').classList.toggle('moff',!rv.a);
  document.querySelectorAll('.mi').forEach(e=>e.innerHTML=ic('mic',1))}
 $('#bChat').insertAdjacentHTML('afterbegin',ic('chat'));
 $('#bMic').onclick=()=>{const a=micTrack();if(!a){toast('No microphone available');return}a.enabled=!a.enabled;dock();send({t:'vc',a:a.enabled,v:camOn})};
-$('#bCam').onclick=async()=>{if(!conn)return;const pc=conn.peerConnection;
- if(camOn){camOn=false;const o=vt;vt=null;try{if(snd.video)await snd.video.replaceTrack(blank())}catch(e){}try{o&&o.stop()}catch(e){}}
+$('#bCam').onclick=async()=>{if(!conn)return;
+ const sv=()=>{const pc=mc&&mc.peerConnection;return pc&&pc.getSenders().find(x=>x.track&&x.track.kind==='video')};
+ if(camOn){camOn=false;const o=vt;vt=null;try{const x=sv();if(x)await x.replaceTrack(blank())}catch(e){}try{o&&o.stop()}catch(e){}}
  else{try{const t=(await navigator.mediaDevices.getUserMedia({video:VIDEO})).getVideoTracks()[0];t.contentHint='motion';vt=t;camOn=true;
-   if(snd.video)await snd.video.replaceTrack(t);else if(pc){ms=ms||new MediaStream();ms.addTrack(t);snd.video=pc.addTrack(t,ms)}tune(pc)}catch(e){toast('Could not turn on the camera')}}
+   const x=sv();if(x)await x.replaceTrack(t);const pc=mc&&mc.peerConnection;if(pc)tune(pc)}catch(e){toast('Could not turn on the camera')}}
  $('#vM').srcObject=new MediaStream([vt,micTrack()].filter(Boolean));dock();send({t:'vc',a:micOn(),v:camOn})};
 
 /* ---------- connection (PeerJS, STUN, 4-letter room code) ---------- */
@@ -185,14 +184,19 @@ $('#bHost').onclick=async()=>{await begin();me='arul';hostUp()};
 function hostUp(){const code=[...Array(4)].map(()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');
  peer=new Peer('kbd-'+code,{config:{iceServers:ICE}});
  peer.on('open',()=>$('#st').innerHTML='Room code: <span style="font-size:30px;letter-spacing:6px">'+code+'</span><br>Send it to Khushi 💌');
- peer.on('connection',c=>{conn=c;wire()});peer.on('call',c=>{try{c.close()}catch(e){}});
+ peer.on('connection',c=>{conn=c;wire()});peer.on('call',onCall);peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
  peer.on('error',e=>e.type==='unavailable-id'?hostUp():peerErr(e))}
 $('#bJoin').onclick=async()=>{const code=$('#code').value.trim().toUpperCase();if(code.length<4){$('#st').textContent='Enter the 4-letter code first';return}
- await begin();me='khushi';peer=new Peer({config:{iceServers:ICE}});
+ await begin();me='khushi';hostId='kbd-'+code;peer=new Peer({config:{iceServers:ICE}});
  peer.on('open',()=>{$('#st').textContent='Connecting…';conn=peer.connect('kbd-'+code,{reliable:true});wire()});
- peer.on('call',c=>{try{c.close()}catch(e){}});peer.on('error',peerErr)};
+ peer.on('call',onCall);peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});peer.on('error',peerErr)};
 function wire(){const go=()=>{if(started)return;started=true;setupMedia();startGame()};
- conn.open?go():conn.on('open',go);conn.on('data',handle);conn.on('close',()=>toast('Connection lost 💔',6000))}
+ conn.open?go():conn.on('open',go);conn.on('data',handle);conn.on('close',()=>{toast('Connection lost 💔',6000);wipe(false)})}
+/* nothing is stored: chat lives only in memory and is wiped, camera/mic released, when the call ends or the page closes */
+function wipe(full=true){try{$('#msgs').textContent='';un=0;$('#unread').style.display='none';$('#cin').value=''}catch(e){}
+ if(full){try{ms&&ms.getTracks().forEach(t=>t.stop())}catch(e){}try{vt&&vt.stop()}catch(e){}try{mc&&mc.close()}catch(e){}try{conn&&conn.close()}catch(e){}try{peer&&peer.destroy()}catch(e){}
+  ['#vM','#vT'].forEach(i=>{try{$(i).srcObject=null}catch(e){}})}}
+addEventListener('pagehide',()=>wipe(true));
 const send=m=>{if(conn&&conn.open)try{conn.send(m)}catch(e){}},act=m=>{send(m);handle(m)};
 addEventListener('pointerdown',()=>{const v=$('#vT');if(v.paused&&v.srcObject)v.play().catch(()=>{})},{passive:true});
 
@@ -233,14 +237,14 @@ function cast(){if(CAST&&CAST.ok===VO.length)return CAST;const by=(f)=>VO.filter
   k:{v:gi||bo||pr,rate:1,pitch:gi?1.04:((bo||pr)&&isM(bo||pr)?1.45:1.15)}};return CAST}
 let micWas=null;
 function micDuck(on){try{const t=ms&&ms.getAudioTracks()[0];if(!t)return;if(on){if(micWas===null){micWas=t.enabled;t.enabled=false}}else if(micWas!==null){t.enabled=micWas;micWas=null}}catch(e){}}
-function one(t,who,my){return new Promise(res=>{const c=cast()[who]||cast().p,u=new SpeechSynthesisUtterance(t);
+function one(t,who,my,st){return new Promise(res=>{const c=cast()[who]||cast().p,u=new SpeechSynthesisUtterance(t);
  if(c.v){u.voice=c.v;u.lang=c.v.lang}else u.lang='en-US';
- const j=1+(Math.random()-.5)*.06;u.rate=c.rate*j;u.pitch=c.pitch*(1+(Math.random()-.5)*.05);u.volume=1;
+ const j=1+(Math.random()-.5)*.06;u.rate=c.rate*(st&&st.rate||1)*j;u.pitch=c.pitch*(st&&st.pitch||1)*(1+(Math.random()-.5)*.05);u.volume=1;
  let d=0;const fin=()=>{if(!d){d=1;clearTimeout(to);res()}};u.onend=fin;u.onerror=fin;
  const to=setTimeout(()=>{try{speechSynthesis.cancel()}catch(e){}fin()},4000+t.length*160);
  try{speechSynthesis.speak(u)}catch(e){fin()}})}
 let curClip=null;function clip(url){return new Promise(res=>{const a=curClip=new Audio(url);a.onended=a.onerror=()=>res();a.play().catch(()=>res())})}
-async function say(text,who='p'){
+async function say(text,who='p',st){
  const now=Date.now();if(lastSay.t===text&&now-lastSay.at<2500)return;lastSay={t:text,at:now};   /* never speak the same line twice in a row */
  const my=++tok;
  if(VOICE_CLIPS[text]){micDuck(1);try{await clip(VOICE_CLIPS[text])}finally{micDuck(0)}return}
@@ -248,9 +252,10 @@ async function say(text,who='p'){
  if(!window.speechSynthesis){await sleep(2500+text.length*40);return}
  try{speechSynthesis.cancel()}catch(e){}                                                         /* clear anything still queued */
  await sleep(60);
- const parts=(text.match(/[^,.!?;…]+[,.!?;…]*/g)||[text]).map(p=>p.trim()).filter(Boolean);
+ if(!VO.length)loadV();
+ const parts=(text.match(/[^.!?;…]+[.!?;…]*/g)||[text]).map(p=>p.trim()).filter(Boolean);   /* whole sentences, no choppy comma splits */
  micDuck(1);                                                                                      /* stop the speaker voice leaking into the call (this is what made it sound doubled) */
- try{for(const p of parts){if(my!==tok)return;await one(p,who,my);if(my!==tok)return;await sleep(/[,;]$/.test(p)?170:/[?!]$/.test(p)?380:320)}}
+ try{for(const p of parts){if(my!==tok)return;await one(p,who,my,st);if(my!==tok)return;await sleep(/[?!]$/.test(p)?380:320)}}
  finally{if(my===tok)micDuck(0)}}
 
 /* ---------- confetti / hearts ---------- */
@@ -459,6 +464,54 @@ async function feedSeq(r){await sleep(500);if(r!==run)return;
 async function startFeed(){ph='feed';const r=run;stopSong();cs.fk=cs.fa=-1;cs.smA=cs.smK=cs.love=0;
  await fadeTo(()=>{mode='feed';$('#cap').style.display='none'});if(r!==run)return;feedSeq(r)}
 
+/* ---- 2b) she walks up, kneels on one knee and proposes ---- */
+const pp={walk:0,kneel:0,ring:0,talk:false};
+const resetPp=()=>Object.assign(pp,{walk:0,kneel:0,ring:0,talk:false});
+function kneelBride(x,y,t,k,talk,sc){const kk=ease(k),drop=18*kk;
+ c.save();c.translate(x,y);c.fillStyle='#0004';c.beginPath();c.ellipse(-10*kk,1,(30+14*kk)*sc,7*sc,0,0,7);c.fill();c.scale(sc,sc);
+ c.save();c.beginPath();c.rect(-140,-300,280,312-10*kk);c.clip();c.translate(0,drop);bride(t,0,-.6,-.3*kk,talk);
+ const hx=-52-4*kk,hy=-62-4*kk,lid=ease(pp.ring);
+ c.lineCap='round';c.strokeStyle=SK;c.lineWidth=5;c.beginPath();c.moveTo(-9,-64);c.quadraticCurveTo(-30,-56,hx,hy);c.stroke();
+ c.save();c.translate(hx,hy-7);c.rotate(-.12);
+ c.fillStyle='#a8174a';c.beginPath();c.roundRect(-8,-3,16,11,2.5);c.fill();
+ c.save();c.translate(-8,-3);c.rotate(-lid*1.9);c.fillStyle='#d6336c';c.beginPath();c.roundRect(0,-5,16,6,2.5);c.fill();c.restore();
+ if(pp.ring>.3){const sp=.5+.5*Math.sin(t*6);c.strokeStyle='#ffd27a';c.lineWidth=1.7;c.beginPath();c.ellipse(0,-6,3.4,3.4,0,0,7);c.stroke();
+  c.fillStyle='#bfe9ff';c.beginPath();c.moveTo(0,-14);c.lineTo(3.2,-10.5);c.lineTo(0,-8.5);c.lineTo(-3.2,-10.5);c.closePath();c.fill();
+  c.globalAlpha=sp;c.strokeStyle='#fff';c.lineWidth=1;c.beginPath();c.moveTo(-6,-11);c.lineTo(6,-11);c.moveTo(0,-17);c.lineTo(0,-5);c.stroke();c.globalAlpha=1}
+ c.restore();el(hx,hy+1,3.8,3.8,SK);
+ c.restore();
+ c.save();c.globalAlpha=kk;c.fillStyle='#ffeaf2';c.strokeStyle='#efc3d3';c.lineWidth=1.2;
+ c.beginPath();c.ellipse(0,-2,46,10,0,0,7);c.fill();c.stroke();
+ c.beginPath();c.ellipse(-27,-14,15,12,-.2,0,7);c.fill();c.stroke();el(-41,-2,8,3.4,'#ffb3c7');c.restore();
+ c.restore()}
+function drawPropose(t){
+ c.fillStyle=lg(0,0,0,H,['#2a1747','#8e3b78','#e0708f','#ffb48a']);c.fillRect(0,0,W,H);
+ c.fillStyle='#fff';for(let i=0;i<34;i++){c.globalAlpha=.25+.35*Math.sin(t*2+i);c.fillRect((i*83)%W,(i*47)%200,2,2)}c.globalAlpha=1;
+ el(210,250,96,96,'#ffe9a822');el(210,250,62,62,'#ffe9a8');
+ c.fillStyle='#3a2050';c.beginPath();c.ellipse(60,490,200,70,0,0,7);c.fill();c.beginPath();c.ellipse(370,500,200,70,0,0,7);c.fill();
+ const sg=c.createRadialGradient(200,440,10,200,440,210);sg.addColorStop(0,'#ffe9a855');sg.addColorStop(1,'#ffe9a800');c.fillStyle=sg;c.fillRect(0,230,W,H-230);
+ for(let i=0;i<14;i++){el(8+i*32,18+Math.sin(i+t*2)*2,3,3,'#ffe9a8');el(8+i*32,18+Math.sin(i+t*2)*2,9,9,'#ffd27a22')}
+ if(Math.random()<.4)PT.push({x:Math.random()*W,y:-8,v:.6+Math.random()*.9,p:Math.random()*6,c:['#ffb3c7','#fff','#ff8fb1'][Math.random()*3|0]});
+ for(let i=PT.length-1;i>=0;i--){const q=PT[i];q.y+=q.v;q.x+=Math.sin(q.y/18+q.p)*.7;if(q.y>H){PT.splice(i,1);continue}el(q.x,q.y,3.2,1.8,q.c,q.p)}
+ const sc=1.5,y=478,w=ease(pp.walk),ax=120,kx=400-(400-262)*w;
+ person(ax,y,'a',t,{f:.6,lean:pp.ring*.08,sc});
+ BL=.15+.35*pp.kneel;
+ if(pp.kneel>0)kneelBride(kx,y,t,pp.kneel,pp.talk,sc);else person(kx,y,'k',t,{mv:pp.walk>0&&pp.walk<1,f:-.6,talk:pp.talk,sc});
+ BL=0;
+ if(pp.ring>.4){c.font='22px serif';c.textAlign='center';for(let i=0;i<5;i++){const p=(t*.35+i*.2)%1;c.globalAlpha=Math.sin(p*Math.PI);c.fillText('💕',ax-30+i*30+Math.sin(t*3+i)*8,y-175-p*70)}c.globalAlpha=1}
+ nm(ax,y+24,'Arul');nm(kx,y+24,'Khushi')}
+async function startProposal(r){const live=()=>r===run&&ph==='ask';
+ await fadeTo(()=>{PT.length=0;resetPp();mode='propose'});if(!live())return;
+ setCap('💞','Khushi walks up to Arul…');
+ await anim(2200,u=>pp.walk=u,r);if(!live())return;await sleep(400);if(!live())return;
+ setCap('💞','…and gets down on one knee 🥹');
+ await anim(1500,u=>pp.kneel=u,r);if(!live())return;await sleep(300);if(!live())return;
+ await anim(900,u=>pp.ring=u,r);if(!live())return;hearts();
+ setCap('Khushi','Arul, will you marry me? 💍');pp.talk=true;
+ await say('Arul, will you marry me?','k',{rate:.92,pitch:1.03});pp.talk=false;if(!live())return;
+ await sleep(800);if(!live())return;
+ $('#cap').style.display='none';hideAll();show(me==='khushi'?'#asking':'#prop')}
+
 /* ---- 3) kiss on the lips, then she blushes ---- */
 function drawKiss(t){
  c.fillStyle=lg(0,0,0,H,['#2a1747','#8e3b78','#e0708f','#ffb48a']);c.fillRect(0,0,W,H);
@@ -506,14 +559,14 @@ function update(dt){const o=PL[me==='arul'?'khushi':'arul'],p=PL[me];const k=1-M
  if(me==='khushi'&&Math.hypot(p.x-CAKE.x,p.y-CAKE.y)<90)act({t:'wish'})}
 let last=performance.now();
 function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;const t=now/1000;c.setTransform(2,0,0,2,0,0);
- if(mode==='play'){update(dt);drawParty(t)}else if(mode==='court')drawCourt(t);else if(mode==='cut')drawCut(t);else if(mode==='feed')drawFeed(t);else if(mode==='kiss')drawKiss(t);
+ if(mode==='play'){update(dt);drawParty(t)}else if(mode==='court')drawCourt(t);else if(mode==='cut')drawCut(t);else if(mode==='feed')drawFeed(t);else if(mode==='kiss')drawKiss(t);else if(mode==='propose')drawPropose(t);
  drawFx();requestAnimationFrame(frame)}requestAnimationFrame(frame);
 /* ---------- story ---------- */
 function startGame(){hideAll();show('#vids');$('#nM').textContent=me==='arul'?'Arul':'Khushi';$('#nT').textContent=me==='arul'?'Khushi':'Arul';
  $('#tM .off').textContent=me==='arul'?'🤵':'👰';$('#tT .off').textContent=me==='arul'?'👰':'🤵';
  cv.style.display='block';$('#dock').classList.add('on');dock();mode='play';ph='play';toast('Connected! 💞')}
 function handle(m){
- if(m.t==='vs')return vmSig(m);
+ if(m.t==='vs')return;
  if(m.t==='vc'){rv={a:m.a!==false,v:m.v!==false};dock();return}
  if(m.t==='chat'){addMsg(String(m.m).slice(0,300),false);return}
  if(m.t==='pos'){const o=PL[m.who];if(o){o.tx=m.x;o.ty=m.y}}
@@ -524,7 +577,7 @@ function handle(m){
  else if(m.t==='cake'&&ph==='song')startCut();
  else if(m.t==='cut'&&ph==='cut'){if(cs.busy){if(m.n>cs.cuts+1)cs.q=m.n}else if(m.n===cs.cuts+1)doCut(m.n)}
  else if(m.t==='feed'&&ph==='cut')startFeed();
- else if(m.t==='ask'&&(ph==='feed'||ph==='cut'||ph==='song')){run++;ph='ask';cs.fk=cs.fa=-1;$('#cap').style.display='none';hideAll();show(me==='khushi'?'#asking':'#prop');say('Arul, will you marry me?','k')}
+ else if(m.t==='ask'&&(ph==='feed'||ph==='cut'||ph==='song')){run++;ph='ask';cs.fk=cs.fa=-1;$('#cap').style.display='none';hideAll();startProposal(run)}
  else if(m.t==='yes'&&ph==='ask'){ph='yes';hideAll();stopSong();show('#yee');hearts();say('Yes! Yes! I will marry you!','a');const r=run;setTimeout(()=>{if(r===run)fadeTo(()=>{startKiss(r)})},2800)}
  else if(m.t==='replay')replay()}
 $('#blow').onclick=()=>act({t:'blow'});$('#yes').onclick=()=>act({t:'yes'});
